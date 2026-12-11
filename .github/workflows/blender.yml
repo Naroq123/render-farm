@@ -1,0 +1,35 @@
+name: blender
+on:
+  workflow_dispatch:
+    inputs:
+      total: { default: "300" }
+      chunks: { default: "20" }
+jobs:
+  part:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        idx: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - name: fetch
+        env: { GH_TOKEN: "${{ github.token }}", K: "${{ secrets.RENDER_KEY }}" }
+        run: |
+          gh release download data -p ship.enc -R ${{ github.repository }}
+          printf '%s' "$K" > k && openssl enc -d -aes-256-cbc -pbkdf2 -pass file:k -in ship.enc | tar xz && rm ship.enc
+      - name: deps
+        run: |
+          for i in 1 2 3; do sudo apt-get update -qq >/dev/null 2>&1 && sudo apt-get install -y -qq xvfb libgl1-mesa-dri libegl1 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6 >/dev/null 2>&1 && break; sleep 20; done
+          curl -sL https://download.blender.org/release/Blender5.2/blender-5.2.4-linux-x64.tar.xz | tar xJ
+      - name: render
+        run: |
+          N=${{ inputs.total }}; C=${{ inputs.chunks }}; I=${{ matrix.idx }}
+          S=$(( (N + C - 1) / C )); A=$(( I * S + 1 )); B=$(( A + S - 1 )); [ $B -gt $N ] && B=$N
+          mkdir out
+          xvfb-run -a -s "-screen 0 1280x720x24" ./blender-5.2.4-linux-x64/blender -b ship.blend -P farm.py -- $A $B $PWD/out > log.txt 2>&1 || (grep -iE "error|fail" log.txt | tail -5; exit 1)
+          ls out | wc -l
+          tar cf part.tar out && openssl enc -aes-256-cbc -pbkdf2 -salt -pass file:k -in part.tar -out part.enc
+      - uses: actions/upload-artifact@v4
+        with: { name: "b${{ matrix.idx }}", path: part.enc, retention-days: 3 }
