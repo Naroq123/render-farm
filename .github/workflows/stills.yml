@@ -3,6 +3,8 @@ on:
   workflow_dispatch:
     inputs:
       shots: { default: "76" }
+      comp: { default: "AtlanticPreview" }
+      file: { default: "src/film/Film.tsx" }
 jobs:
   part:
     runs-on: ubuntu-22.04
@@ -28,7 +30,7 @@ jobs:
       - name: stills
         run: |
           N=${{ inputs.shots }}; I=${{ matrix.idx }}; S=$(( (N + 19) / 20 )); A=$(( I * S )); B=$(( A + S - 1 ))
-          node scripts/sheet.mjs out $A $B > log.txt 2>&1 || (grep -E "Error" log.txt | head -3 | cut -c1-200; exit 1)
+          COMP=${{ inputs.comp }} SHOTS=${{ inputs.file }} node scripts/sheet.mjs out $A $B > log.txt 2>&1 || (grep -E "Error" log.txt | head -3 | cut -c1-200; exit 1)
           tar cf p.tar out && openssl enc -aes-256-cbc -pbkdf2 -salt -pass file:k -in p.tar -out p.enc
       - uses: actions/upload-artifact@v4
         with: { name: "s${{ matrix.idx }}", path: p.enc, retention-days: 2 }
