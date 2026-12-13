@@ -1,0 +1,25 @@
+name: clone
+on: { workflow_dispatch: { inputs: { n: { default: "12" } } } }
+jobs:
+  part:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    strategy: { fail-fast: false, max-parallel: 20, matrix: { idx: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19] } }
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - name: fetch
+        env: { GH_TOKEN: "${{ github.token }}", K: "${{ secrets.RENDER_KEY }}" }
+        run: |
+          [ ${{ matrix.idx }} -ge ${{ inputs.n }} ] && exit 0
+          gh release download data -p clone.enc -R ${{ github.repository }}
+          printf '%s' "$K" > k && openssl enc -d -aes-256-cbc -pbkdf2 -pass file:k -in clone.enc | tar x
+      - name: speak
+        run: |
+          [ ${{ matrix.idx }} -ge ${{ inputs.n }} ] && exit 0
+          pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu && pip install -q chatterbox-tts
+          ONLY=${{ matrix.idx }} python clone.py 2>&1 | grep -vE "Warning|warn" | tail -5
+          tar cf - out | openssl enc -aes-256-cbc -pbkdf2 -salt -pass file:k -out part.enc
+      - uses: actions/upload-artifact@v4
+        if: ${{ matrix.idx < fromJSON(inputs.n) }}
+        with: { name: "c${{ matrix.idx }}", path: part.enc, retention-days: 3 }
