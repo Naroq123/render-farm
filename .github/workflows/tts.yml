@@ -1,0 +1,35 @@
+name: tts
+on:
+  workflow_dispatch:
+    inputs:
+      per: { default: "5" }
+jobs:
+  part:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        idx: [0,1,2,3,4,5,6,7,8,9,10]
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - name: fetch
+        env: { GH_TOKEN: "${{ github.token }}", K: "${{ secrets.RENDER_KEY }}" }
+        run: |
+          gh release download data -p tts.enc -R ${{ github.repository }}
+          printf '%s' "$K" > k && openssl enc -d -aes-256-cbc -pbkdf2 -pass file:k -in tts.enc -out voice.py && rm tts.enc
+      - name: deps
+        run: |
+          pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip install -q chatterbox-tts
+      - name: speak
+        run: |
+          P=${{ inputs.per }}; I=${{ matrix.idx }}; A=$(( I * P )); B=$(( A + P - 1 ))
+          N=$(python -I -c "s=open('voice.py').read();a=s.index('MOOD = {');b=s.index('\n]\n',a)+3;g={};exec(s[a:b],g);print(len(g['L']))")
+          [ $A -ge $N ] && exit 0; [ $B -ge $N ] && B=$(( N - 1 ))
+          NOPIP=1 OUT=out LINES=$A-$B python voice.py 2>&1 | grep -E "^(device|line)" || true
+          tar cf - out | openssl enc -aes-256-cbc -pbkdf2 -salt -pass file:k -out part.enc
+      - uses: actions/upload-artifact@v4
+        with: { name: "v${{ matrix.idx }}", path: part.enc, retention-days: 3 }
