@@ -37,7 +37,7 @@ note "Joining"
 bash assemble.sh
 result=${RESULT_FILE:-film.mp4}
 test -s "$result"
-cp "$result" "$out/.render-in-progress"
+ln "$result" "$out/.render-in-progress" 2>/dev/null || cp "$result" "$out/.render-in-progress"
 mv -n "$out/.render-in-progress" "$out/$(basename "$result")"
 test ! -e "$out/.render-in-progress"
 note "Complete"
