@@ -4,7 +4,7 @@ on:
     branches: [main]
     paths: [job.txt]
 permissions:
-  contents: read
+  contents: write
 jobs:
   part:
     runs-on: ubuntu-latest
@@ -18,8 +18,10 @@ jobs:
           mkdir -p /tmp/w /tmp/s /tmp/p && cd /tmp/s && umask 077
           openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out key.pem 2>/dev/null
           openssl pkey -in key.pem -pubout -out /tmp/p/pub.pem
-      - uses: actions/upload-artifact@v4
-        with: { name: 'pub-${{ matrix.k }}', path: /tmp/p/pub.pem, retention-days: 1 }
+      - run: |
+          git config --global user.name bot; git config --global user.email bot@users.noreply.github.com
+          mkdir /tmp/g1 && cd /tmp/g1 && git init -q -b x && cp /tmp/p/pub.pem . && git add . && git commit -qm pub
+          for i in 1 2 3 4 5 6; do git push -q "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" "x:refs/heads/pub/$GITHUB_RUN_ID/${{ matrix.k }}" && break; sleep $((RANDOM%10+3)); done
       - run: |
           cd /tmp/w; npm i --no-save --no-package-lock three@0.170.0 playwright@1.63.0
           for i in 1 2 3; do npx playwright install --with-deps chromium-headless-shell && break; sleep 10; done
@@ -34,7 +36,8 @@ jobs:
           for j in 0 1 2 3; do (for t in 1 2 3; do timeout 2700 node odd.js $(( ${{ matrix.k }}*4 + j )) 80 out > /dev/null 2>&1 && break; done) & done; wait
           find out -name '*.jpg' | wc -l
       - if: always()
-        run: cd /tmp/w && tar cf - out | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass file:/tmp/s/K -out /tmp/f.bin
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: 'f-${{ matrix.k }}', path: /tmp/f.bin, retention-days: 1, compression-level: 0 }
+        run: |
+          mkdir -p /tmp/g2 && cd /tmp/g2 && git init -q -b x && git config core.compression 0
+          tar cf - -C /tmp/w out | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass file:/tmp/s/K | split -b 45M - part.
+          git add . && git commit -qm out
+          for i in 1 2 3 4 5 6; do git push -q "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" "x:refs/heads/out/$GITHUB_RUN_ID/${{ matrix.k }}" && break; sleep $((RANDOM%20+5)); done
