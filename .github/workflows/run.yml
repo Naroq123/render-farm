@@ -4,8 +4,7 @@ on:
     branches: [main]
     paths: [job.txt]
 permissions:
-  contents: write
-env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
+  contents: read
 jobs:
   part:
     runs-on: ubuntu-latest
@@ -16,17 +15,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          mkdir -p /tmp/w && cd /tmp/w
-          R=$(cat "$GITHUB_WORKSPACE/job.txt")
-          A=$(gh api "repos/$GH_REPO/releases/$R" --jq '.assets[]|select(.name=="pack.tar.xz")|.id')
-          gh api -H "Accept: application/octet-stream" "repos/$GH_REPO/releases/assets/$A" | tar xJf - 
-          npm i --no-save --no-package-lock three@0.170.0 playwright@1.63.0
+          mkdir -p /tmp/w /tmp/s /tmp/p && cd /tmp/s && umask 077
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out key.pem 2>/dev/null
+          openssl pkey -in key.pem -pubout -out /tmp/p/pub.pem
+      - uses: actions/upload-artifact@v4
+        with: { name: 'pub-${{ matrix.k }}', path: /tmp/p/pub.pem, retention-days: 1 }
+      - run: |
+          cd /tmp/w; npm i --no-save --no-package-lock three@0.170.0 playwright@1.63.0
           for i in 1 2 3; do npx playwright install --with-deps chromium-headless-shell && break; sleep 10; done
       - run: |
-          cd /tmp/w; export FONTCONFIG_FILE=/tmp/w/fonts.conf; nproc
-          for j in 0 1 2 3; do (for t in 1 2 3; do timeout 3000 node odd.js $(( ${{ matrix.k }}*4 + j )) 80 out > /dev/null 2>&1 && break; done) & done; wait
+          cd "$GITHUB_WORKSPACE"; f=keys/$GITHUB_RUN_ID/${{ matrix.k }}.bin
+          for i in $(seq 90); do git fetch -q --depth 1 origin main && git cat-file -e FETCH_HEAD:$f 2>/dev/null && break; sleep 10; done
+          umask 077; git show FETCH_HEAD:$f > /tmp/s/k.bin
+          openssl pkeyutl -decrypt -inkey /tmp/s/key.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -in /tmp/s/k.bin -out /tmp/s/K
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in pack.bin -pass file:/tmp/s/K | tar xJf - -C /tmp/w
+      - run: |
+          cd /tmp/w; chmod -R a+rX .; export FONTCONFIG_FILE=/tmp/w/fonts.conf; nproc
+          for j in 0 1 2 3; do (for t in 1 2 3; do timeout 2700 node odd.js $(( ${{ matrix.k }}*4 + j )) 80 out > /dev/null 2>&1 && break; done) & done; wait
           find out -name '*.jpg' | wc -l
       - if: always()
-        run: |
-          cd /tmp/w && tar cf /tmp/f${{ matrix.k }}.tar out; R=$(cat "$GITHUB_WORKSPACE/job.txt")
-          for i in 1 2 3 4; do curl -sSf -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/x-tar" --data-binary @/tmp/f${{ matrix.k }}.tar "https://uploads.github.com/repos/$GH_REPO/releases/$R/assets?name=f${{ matrix.k }}.tar" -o /dev/null && break; sleep 8; done
+        run: cd /tmp/w && tar cf - out | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass file:/tmp/s/K -out /tmp/f.bin
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'f-${{ matrix.k }}', path: /tmp/f.bin, retention-days: 1, compression-level: 0 }
