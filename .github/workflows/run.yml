@@ -8,7 +8,7 @@ permissions:
 jobs:
   part:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 170
     strategy:
       fail-fast: false
       matrix: { k: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19] }
@@ -33,7 +33,7 @@ jobs:
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in pack.bin -pass file:/tmp/s/K | tar xJf - -C /tmp/w
       - run: |
           cd /tmp/w; chmod -R a+rX .; export FONTCONFIG_FILE=/tmp/w/fonts.conf; nproc
-          for j in 0 1 2 3; do (for t in 1 2 3; do timeout 2700 node odd.js $(( ${{ matrix.k }}*4 + j )) 80 out > /dev/null 2> e$j && break; done) & done; wait
+          for j in 0 1 2 3; do (for t in 1 2 3; do timeout 8000 node odd.js $(( ${{ matrix.k }}*4 + j )) 80 out > /dev/null 2> e$j && break; done) & done; wait
           cat e? | grep -ohE '(Error|Timeout|closed)[^\"<>]{0,80}' | sort | uniq -c | head -5 || true
           find out -name '*.jpg' | wc -l
       - if: always()
